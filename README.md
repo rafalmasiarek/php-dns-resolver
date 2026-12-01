@@ -401,7 +401,13 @@ public function set(string $key, DnsAnswer $answer, int $ttl): void
 
 *final class* — `rafalmasiarek\DnsResolver\DnsClient` · [source](https://github.com/rafalmasiarek/php-dns-resolver/blob/main/src/DnsClient.php#L33)
 
-From-scratch DNS client (RFC 1035) resolving over raw UDP/TCP against an explicit resolver, with its own connect/read timeout. Does not use the system resolver (dns_get_record()/checkdnsrr() always query whatever is configured in /etc/resolv.conf and have no per-call timeout) — this client always targets the resolver IP given at construction time. Sends EDNS0 (RFC 6891): an OPT pseudo-record advertising a 4096-byte UDP payload size and requesting the DNSSEC OK (DO) bit, so most answers that would otherwise truncate at the classic 512-byte UDP limit (large TXT/SPF records, domains with many MX records) fit in a single UDP response. When a response still arrives with the TC (truncated) bit set, the same query is retried once over TCP. Message encoding/decoding lives in DnsMessageEncoder/DnsMessageDecoder (pure, socket-free); the wire transport lives in Transport\UdpTransport/ TcpTransport. This class owns only the per-type public API, the UDP-then-TCP-on-truncation orchestration, and the concurrent batch path.
+From-scratch DNS client (RFC 1035) resolving over raw UDP/TCP against an explicit resolver, with its own connect/read timeout.
+
+Does not use the system resolver (dns_get_record()/checkdnsrr() always query whatever is configured in /etc/resolv.conf and have no per-call timeout) — this client always targets the resolver IP given at construction time.
+
+Sends EDNS0 (RFC 6891): an OPT pseudo-record advertising a 4096-byte UDP payload size and requesting the DNSSEC OK (DO) bit, so most answers that would otherwise truncate at the classic 512-byte UDP limit (large TXT/SPF records, domains with many MX records) fit in a single UDP response. When a response still arrives with the TC (truncated) bit set, the same query is retried once over TCP.
+
+Message encoding/decoding lives in DnsMessageEncoder/DnsMessageDecoder (pure, socket-free); the wire transport lives in Transport\UdpTransport/ TcpTransport. This class owns only the per-type public API, the UDP-then-TCP-on-truncation orchestration, and the concurrent batch path.
 
 implements [`DnsResolverInterface`](#dnsresolverinterface)
 
@@ -659,7 +665,9 @@ Resolves the best available address for a hostname, always trying A first then A
 public function resolveManyA(array $hostnames): array
 ```
 
-Resolves the A records for several hostnames concurrently: one UDP socket per hostname (duplicates collapsed first), all queries sent immediately, then a single stream_select() loop collects whichever responses arrive first — so the total wait is bounded by the slowest single query (up to $this->timeout) rather than the sum of every query's own timeout. No TCP-truncation fallback here — A-record responses for the handful of addresses a single query returns do not truncate in practice, and adding a second, sequential TCP round-trip per truncated host would defeat the point of resolving concurrently.
+Resolves the A records for several hostnames concurrently: one UDP socket per hostname (duplicates collapsed first), all queries sent immediately, then a single stream_select() loop collects whichever responses arrive first — so the total wait is bounded by the slowest single query (up to $this->timeout) rather than the sum of every query's own timeout.
+
+No TCP-truncation fallback here — A-record responses for the handful of addresses a single query returns do not truncate in practice, and adding a second, sequential TCP round-trip per truncated host would defeat the point of resolving concurrently.
 
 | Param | Type | Description |
 |---|---|---|
@@ -700,7 +708,9 @@ Sends a single-question query of the given type over UDP, retrying once over TCP
 
 *final class* — `rafalmasiarek\DnsResolver\DnsMessageDecoder` · [source](https://github.com/rafalmasiarek/php-dns-resolver/blob/main/src/DnsMessageDecoder.php#L20)
 
-Parses binary DNS response packets (RFC 1035 §4.1.1-4.1.4) into a DnsAnswer. Pure, side-effect-free — no sockets, so testable without a transport. Every field read from the packet is bounds-checked against the packet's actual remaining length before use. A malformed or truncated packet always throws DnsQueryException rather than being silently treated as partially valid — e.g. an answer record whose declared RDLENGTH would read past the end of the packet, or a TXT character-string whose declared length would do the same, is rejected outright instead of returning truncated data.
+Parses binary DNS response packets (RFC 1035 §4.1.1-4.1.4) into a DnsAnswer. Pure, side-effect-free — no sockets, so testable without a transport.
+
+Every field read from the packet is bounds-checked against the packet's actual remaining length before use. A malformed or truncated packet always throws DnsQueryException rather than being silently treated as partially valid — e.g. an answer record whose declared RDLENGTH would read past the end of the packet, or a TXT character-string whose declared length would do the same, is rejected outright instead of returning truncated data.
 
 | Method | Visibility | Returns | Summary |
 |---|---|---|---|
@@ -1125,7 +1135,11 @@ extends [`DnsQueryException`](#dnsqueryexception)
 
 *final class* — `rafalmasiarek\DnsResolver\FailoverDnsClient` · [source](https://github.com/rafalmasiarek/php-dns-resolver/blob/main/src/FailoverDnsClient.php#L27)
 
-Queries a list of resolvers in order, falling over to the next one when a query fails (timeout or socket error). All resolvers are treated as equal peers — there is no primary/secondary distinction, just an ordered attempt list. Existing NXDOMAIN/success responses are never retried against another resolver, only failed queries. $totalTimeout, when set, bounds the sum of every resolver attempt for a single call: each attempt's own timeout is shrunk to whatever budget remains (via DnsClient::withTimeout()), so the call as a whole cannot run longer than $totalTimeout even across multiple resolver attempts. Only applies to the single-hostname methods below (A/AAAA/MX/TXT/PTR/resolve); resolveManyA() runs its own parallel batch per resolver and is unaffected.
+Queries a list of resolvers in order, falling over to the next one when a query fails (timeout or socket error).
+
+All resolvers are treated as equal peers — there is no primary/secondary distinction, just an ordered attempt list. Existing NXDOMAIN/success responses are never retried against another resolver, only failed queries.
+
+$totalTimeout, when set, bounds the sum of every resolver attempt for a single call: each attempt's own timeout is shrunk to whatever budget remains (via DnsClient::withTimeout()), so the call as a whole cannot run longer than $totalTimeout even across multiple resolver attempts. Only applies to the single-hostname methods below (A/AAAA/MX/TXT/PTR/resolve); resolveManyA() runs its own parallel batch per resolver and is unaffected.
 
 implements [`DnsResolverInterface`](#dnsresolverinterface)
 
@@ -1433,7 +1447,11 @@ public function set(string $key, DnsAnswer $answer, int $ttl): void
 
 *final class* — `rafalmasiarek\DnsResolver\SystemDnsResolver` · [source](https://github.com/rafalmasiarek/php-dns-resolver/blob/main/src/SystemDnsResolver.php#L22)
 
-Resolves A/AAAA/MX/TXT/PTR records via PHP's own system resolver (dns_get_record(), gethostbyaddr() for PTR). Pins nothing: no explicit nameserver, no custom timeout — whatever the host's resolv.conf and PHP's default DNS timeout behavior already do. This is the baseline DnsResolverInterface implementation; an app that needs an explicit nameserver, a bounded timeout, or failover should provide its own. dns_get_record() has no access to the raw response header, so DnsAnswer::$authenticatedData is always false here — this resolver cannot observe whether the system resolver validated DNSSEC.
+Resolves A/AAAA/MX/TXT/PTR records via PHP's own system resolver (dns_get_record(), gethostbyaddr() for PTR).
+
+Pins nothing: no explicit nameserver, no custom timeout — whatever the host's resolv.conf and PHP's default DNS timeout behavior already do. This is the baseline DnsResolverInterface implementation; an app that needs an explicit nameserver, a bounded timeout, or failover should provide its own.
+
+dns_get_record() has no access to the raw response header, so DnsAnswer::$authenticatedData is always false here — this resolver cannot observe whether the system resolver validated DNSSEC.
 
 implements [`DnsResolverInterface`](#dnsresolverinterface)
 
@@ -1807,7 +1825,9 @@ Reads exactly $length bytes from a TCP stream, looping over partial reads.
 
 *final class* — `rafalmasiarek\DnsResolver\Transport\UdpTransport` · [source](https://github.com/rafalmasiarek/php-dns-resolver/blob/main/src/Transport/UdpTransport.php#L19)
 
-Sends a DNS query over UDP and reads a single response datagram. A single fwrite() of a query this small (well under any realistic path MTU) does not partially write in practice, unlike the TCP transport's stream — see TcpTransport for why that one loops.
+Sends a DNS query over UDP and reads a single response datagram.
+
+A single fwrite() of a query this small (well under any realistic path MTU) does not partially write in practice, unlike the TCP transport's stream — see TcpTransport for why that one loops.
 
 implements [`DnsTransportInterface`](#dnstransportinterface)
 
